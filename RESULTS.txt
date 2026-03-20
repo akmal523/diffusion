@@ -1,0 +1,234 @@
+RESULTS — Diffusion Simulation Project
+=======================================
+Computational Materials Science / Numerische Übungen
+Wintersemester 2024/25
+Generated from: 1D_Diffusion_1_.ipynb  +  diffusion.ipynb
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE 1 — src/1d_diffusion_fipy.py
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PHYSICAL PROBLEM
+----------------
+One-dimensional, time-dependent diffusion equation (Fick's 2nd law):
+
+    ∂φ/∂t = D · ∂²φ/∂x²
+
+The field φ can represent temperature, chemical concentration, or any
+diffusing scalar.  The domain is [0, L] = [0, 50] (arbitrary units).
+
+BOUNDARY CONDITIONS
+-------------------
+  Left  wall  x = 0 :  φ = 1.0  (Dirichlet — constant source / hot wall)
+  Right wall  x = 50:  φ = 0.0  (Dirichlet — perfect sink / cold wall)
+
+INITIAL CONDITION
+-----------------
+  φ(x, 0) = 0  everywhere inside the domain (domain starts empty / cold)
+
+NUMERICAL METHOD
+----------------
+Explicit finite-volume scheme implemented with the FiPy library.
+  • Spatial resolution : NX = 50 cells, Δx = 1.0
+  • Diffusion coeff    : D  = 1.0
+  • Time-step          : Δt = 0.9 · Δx² / (2D) ≈ 0.45   (90 % of CFL limit)
+  • Steps              : 100  →  total time T = 45.0
+
+The CFL (Courant–Friedrichs–Lewy) stability condition for the explicit
+diffusion scheme is  Δt < Δx²/(2D).  Using 90 % of this limit ensures
+the simulation is stable while staying close to the accuracy boundary.
+
+ANALYTICAL SOLUTION
+-------------------
+For a semi-infinite domain with a step boundary condition the exact
+solution is:
+
+    φ(x, t) = 1 − erf( x / (2 √(D·t)) )
+
+where erf is the Gauss error function.  This is valid as long as the
+diffusion front has not yet reached the far boundary (x = L).
+At T = 45 the diffusion length √(2DT) ≈ 9.5, which is well below L = 50,
+so the analytical formula is an excellent reference.
+
+OUTPUT / WHAT THE PLOT SHOWS  →  1d_diffusion_fipy.png
+-------------------------------------------------------
+The single figure shows φ along the x-axis after 100 time steps:
+  • Circles + line : FiPy numerical solution
+  • Solid line     : analytical erf formula
+
+The two curves overlap almost perfectly, confirming that the explicit
+scheme reproduces the exact solution at these parameters.  The slight
+deviations near x = 0 reflect the interaction of the Dirichlet condition
+with the explicit stencil at the boundary.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+FILE 2 — src/diffusion_analysis.py
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+This file contains three separate analyses (Sections 2–5 from the course
+notebook).
+
+────────────────────────────────────────────────────────────────────────────
+SECTION 2 — Analytical 1-D Diffusion Couple
+────────────────────────────────────────────────────────────────────────────
+
+PHYSICAL PROBLEM
+----------------
+A "diffusion couple" is formed by joining two semi-infinite bars at x = 0:
+  • For x < 0 : initial concentration c = 0
+  • For x ≥ 0 : initial concentration c = c_0
+
+This models e.g. two metals welded together and heated (interdiffusion),
+or two gas chambers opened to each other.
+
+ANALYTICAL SOLUTION
+-------------------
+    c(x, t) = (c_0 / 2) · ( 1 + erf( x / (2√(D·t)) ) )
+
+Derived from the Fourier transform of Fick's 2nd law with the Heaviside
+step-function initial condition.
+
+OUTPUT  →  analytical_1d.png
+------------------------------
+Three concentration profiles at t = 0.1, 1.0, 10.0 (D = 1, c_0 = 1):
+  • At t = 0.1  the interface is sharp (narrow erf sigmoid).
+  • At t = 1.0  moderate spreading.
+  • At t = 10.0 the concentration profile has spread significantly.
+The profiles show how the sharp step smooths out over time as material
+diffuses from the high-concentration side (x > 0) to the empty side.
+
+────────────────────────────────────────────────────────────────────────────
+SECTIONS 3 + 4 — Crank–Nicholson Numerical Scheme + Comparison
+────────────────────────────────────────────────────────────────────────────
+
+PHYSICAL PROBLEM
+----------------
+Same 1-D diffusion equation  ∂c/∂t = D ∂²c/∂x²
+on domain [0, 100]:
+  • Left BC  : Dirichlet   c(0, t)   = 1.0  (constant source)
+  • Right BC : Neumann     ∂c/∂x|_L = 0    (zero-flux / insulating wall)
+  • IC       : c(x, 0)              = 0
+
+NUMERICAL METHOD — Crank–Nicholson (θ = 1/2)
+---------------------------------------------
+The Crank–Nicholson scheme is second-order accurate in both space and time
+and is unconditionally stable.  At each step it solves a tridiagonal
+linear system:
+
+    (I + r A) · cⁿ⁺¹ = (I − r A) · cⁿ + q
+
+where  r = D·Δt/(2·Δx²)  and A is the finite-difference Laplacian.
+
+Parameters:
+  • N  = 50 cells,  Δx = 2.0
+  • R  = 20 steps,  Δt = 300.0  →  T_end = 6000
+  • D  = 0.1
+  • r  = 0.5 · D · Δt / Δx² = 3.75
+
+(r > 0.5 would be unstable for the explicit scheme — but Crank–Nicholson
+is stable for any r, which is its main advantage over explicit methods.)
+
+OUTPUT  →  comparison_1d.png  +  colour map (inline)
+------------------------------------------------------
+Colour map (graph_time):
+  x-axis = spatial position (cells 0–49)
+  y-axis = time step index (0–19)
+  Colour = concentration value
+Shows how the concentration front advances from the left boundary
+rightward over the 20 time steps, eventually slowing as it fills the domain.
+
+Line profile comparison:
+  At three times (≈ 300, 3000, 5700) both analytical and numerical
+  profiles are plotted.  The dashed numerical curves follow the solid
+  analytical ones closely, validating the Crank–Nicholson implementation.
+  Small differences arise because the analytical formula assumes an
+  infinite domain while the numerical solution has a Neumann right boundary.
+
+────────────────────────────────────────────────────────────────────────────
+SECTION 5 — 2-D Stationary Diffusion
+────────────────────────────────────────────────────────────────────────────
+
+PHYSICAL PROBLEM
+----------------
+The steady-state (stationary) diffusion equation in 2-D is the Laplace
+equation:
+
+    ∂²c/∂x² + ∂²c/∂y² = 0
+
+on the unit square [0,1] × [0,1].
+
+Boundary conditions:
+  • x = 0     :  Dirichlet  c = 0        (left, zero-concentration wall)
+  • x = A_len :  Dirichlet  c = c_0 = 1  (right, source wall)
+  • y = 0     :  Neumann    ∂c/∂y = 0    (bottom, insulating)
+  • y = B_len :  Neumann    ∂c/∂y = 0    (top, insulating)
+
+ANALYTICAL SOLUTION
+-------------------
+Because the top and bottom walls are insulating (no flux in y), the
+problem reduces to the 1-D problem in x alone.  The exact solution is:
+
+    c(x, y) = c_0 · x / A_len
+
+i.e. a linear ramp from 0 on the left to c_0 on the right, independent of y.
+
+NUMERICAL METHOD — Finite-Volume (implicit)
+-------------------------------------------
+A sparse N×M linear system Ac = f is assembled using second-order
+central differences for both ∂²/∂x² and ∂²/∂y².  The system is solved
+with numpy.linalg.solve.
+
+Parameters:
+  N = M = 50 cells,  A_len = B_len = 1.0,  c_0 = 1.0
+
+OUTPUT  →  stationary_2d_midline.png  +  colour map (inline)
+-------------------------------------------------------------
+Colour map:  shows the linear gradient from c = 0 (left, blue)
+             to c = 1 (right, yellow), uniform in y — confirms the physics.
+
+Mid-line profile:  concentration along the horizontal centre line y = 0.5
+  Circles = numerical,  dashed = analytical (linear).
+  The two are indistinguishable, confirming the solver is correct.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+BUG FIXES APPLIED  (original diffusion.ipynb → diffusion_analysis.py)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Three bugs were found and fixed when converting the notebook to clean code:
+
+BUG 1 — Wrong parameter name (Cell 17)
+  Original :  c_dif_coup(x, t, c0=1.0, D=Dc)
+  Fixed    :  c_dif_coup(x, t, c_0=1.0, D=Dc)
+  Reason   :  The function signature uses c_0 (with underscore), not c0.
+              Calling with c0=... raised a TypeError at runtime.
+
+BUG 2 — 2-D solver used global K (Cell 13 / div_solve)
+  Original :  K = N*M was set in the module scope before div_solve was
+              called; the function referenced the global K silently.
+              If N/M were redefined later, K became stale.
+  Fixed    :  K is now computed inside div_solve_2d(), making the function
+              fully self-contained and reusable.
+
+BUG 3 — graph_field called with 1-D result instead of 2-D result (Cell 14)
+  Original :  graph_field(c, (N, M), A_len, B_len)
+              Here c was the (R, N) = (20, 50) array from the Crank-Nicholson
+              1-D section, while N and M were 4 — shape mismatch → ValueError.
+  Fixed    :  div_solve_2d() is called first; its output (shape N*M = 2500)
+              is then correctly passed to graph_field().
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+SUMMARY OF OUTPUT FILES
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  File generated                     Description
+  ─────────────────────────────────  ────────────────────────────────────────
+  1d_diffusion_fipy.png              FiPy explicit vs erf, 1-D, T=45
+  analytical_1d.png                  Diffusion-couple erf profiles
+  comparison_1d.png                  Crank–Nicholson vs analytical profiles
+  stationary_2d_midline.png          2-D Laplace mid-line vs linear theory
+  (inline) x–t colour map            Time evolution of 1-D CN solution
+  (inline) 2-D colour map            Steady-state concentration field
